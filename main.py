@@ -1,14 +1,14 @@
 """
-Virtual Ad Visualizer - 1-Click Spatial Wall Anchor (SIFT + Watermark-Masked Tracking)
+Virtual Ad Visualizer - Multi-Place Spatial Wall Anchor (Zero-Rotation Pasted Posters)
 
-Workflow:
-1. Move your mouse over the live wall feed and CLICK JUST ONCE where you want the poster!
-   - Scroll wheel or [+] / [-] resizes the poster anytime.
-   - Automatically ignores DroidCam / camera-app watermarks ("using droidcam.app").
-2. Move your mobile camera freely around the room:
-   - Pointing AWAY from that wall spot -> Poster AUTOMATICALLY HIDES.
-   - Coming BACK to that wall spot -> Recognizes real room landmarks (even a single wall socket!)
-     and AUTOMATICALLY SHOWS the poster in that exact wall position!
+Capabilities:
+1. Select MULTIPLE Places (1-Click per place):
+   - Left-click as many spots as you want on the same wall OR pan to other walls around the room
+     and stick posters there too!
+   - Right-click on any poster (or press 'U') to remove just that poster; press 'C' to clear all.
+2. Stays Stuck to the Wall Across Camera Angles — WITHOUT Rotating or Skewing:
+   - Posters track their exact physical (X, Y) wall spots and camera distance across pan, tilt,
+     zoom, and side camera angles while staying 100% upright (0.00 deg rotation, 90.00 deg corners).
 """
 
 import sys
@@ -18,83 +18,51 @@ import numpy as np
 from src.wall_anchor_tracker import WallAnchorTracker
 from src.cricket_ad_engine import CricketAdEngine
 
-WINDOW_NAME = "Virtual Ad Visualizer - 1-Click Wall Anchor"
+WINDOW_NAME = "Virtual Ad Visualizer - Multi-Place Wall Anchor"
 
 
-def draw_reference_pip(frame, tracker):
-    """
-    Shows a small picture-in-picture preview of the saved target wall in the corner
-    whenever the camera is pointing away and scanning for the wall.
-    """
-    if tracker.ref_bgr_full is None or tracker.ref_corners_full is None:
-        return
-
-    fh, fw = frame.shape[:2]
-    pip_w, pip_h = 150, 100
-    if fw < 360 or fh < 260:
-        return
-
-    rh, rw = tracker.ref_bgr_full.shape[:2]
-    pip = cv2.resize(tracker.ref_bgr_full, (pip_w, pip_h), interpolation=cv2.INTER_AREA)
-
-    c = np.mean(tracker.ref_corners_full, axis=0, keepdims=True)
-    scaled_full = c + (tracker.ref_corners_full - c) * tracker.poster_scale_factor
-    scaled_pts = scaled_full.copy()
-    scaled_pts[:, 0] *= pip_w / float(rw)
-    scaled_pts[:, 1] *= pip_h / float(rh)
-    cv2.polylines(pip, [np.round(scaled_pts).astype(np.int32)], True, (0, 255, 0), 2)
-
-    x1 = fw - pip_w - 14
-    y1 = fh - pip_h - 36
-    frame[y1:y1 + pip_h, x1:x1 + pip_w] = pip
-    cv2.rectangle(frame, (x1, y1), (x1 + pip_w, y1 + pip_h), (0, 165, 255), 2)
-    cv2.putText(frame, "SAVED WALL SPOT", (x1 + 6, y1 - 6),
-                cv2.FONT_HERSHEY_SIMPLEX, 0.42, (0, 200, 255), 1, cv2.LINE_AA)
-
-
-def draw_hud(frame, tracker, fps, engine):
+def draw_hud(frame, tracker, visible_count, fps, engine):
     h, w = frame.shape[:2]
 
+    # Top broadcast status bar
     overlay = frame.copy()
-    cv2.rectangle(overlay, (0, 0), (w, 50), (12, 12, 12), -1)
+    cv2.rectangle(overlay, (0, 0), (w, 48), (12, 12, 12), -1)
     cv2.addWeighted(overlay, 0.72, frame, 0.28, 0, frame)
 
-    if not tracker.has_anchor:
+    total = tracker.total_spots
+    if total == 0:
         dot_color = (0, 215, 255)
-        if tracker.single_click_mode:
-            status_text = "CLICK ONCE ON WALL TO PLACE POSTER"
-        else:
-            status_text = f"CLICK 4 WALL CORNERS ({len(tracker.pin_points)}/4)"
-    elif tracker.is_tracking:
+        status_text = "CLICK ANYWHERE ON WALLS TO STICK POSTERS"
+    elif visible_count > 0:
         dot_color = (0, 255, 0)
-        status_text = "WALL POSITION LOCKED: AD LIVE"
+        status_text = f"WALL LOCKED: {visible_count}/{total} POSTER(S) VISIBLE"
     else:
         dot_color = (0, 165, 255)
-        status_text = "SEARCHING FOR SAVED WALL SPOT..."
+        status_text = f"SCANNING FOR SAVED WALLS (0/{total} IN VIEW)"
 
-    cv2.circle(frame, (22, 25), 8, dot_color, -1)
-    cv2.putText(frame, status_text, (38, 30), cv2.FONT_HERSHEY_DUPLEX, 0.54, dot_color, 1, cv2.LINE_AA)
+    cv2.circle(frame, (22, 24), 8, dot_color, -1)
+    cv2.putText(frame, status_text, (38, 29), cv2.FONT_HERSHEY_DUPLEX, 0.52, dot_color, 1, cv2.LINE_AA)
 
-    if tracker.has_anchor:
-        ad_name, _ = engine.get_current_ad()
-        occ_str = "ON" if engine.occlusion_enabled else "OFF"
-        if w >= 800:
-            cv2.putText(frame, f"AD: {ad_name}", (410, 30),
-                        cv2.FONT_HERSHEY_DUPLEX, 0.48, (240, 240, 240), 1, cv2.LINE_AA)
-        cv2.putText(frame, f"OCCLUSION:{occ_str}", (w - 240, 30),
-                    cv2.FONT_HERSHEY_DUPLEX, 0.46, (0, 255, 255), 1, cv2.LINE_AA)
+    mode_str = "PLACE:ON [P]" if tracker.placement_mode else "VIEW ONLY [P]"
+    mode_col = (0, 255, 180) if tracker.placement_mode else (190, 190, 190)
+    if w >= 820:
+        cv2.putText(frame, mode_str, (w - 395, 29), cv2.FONT_HERSHEY_DUPLEX, 0.46, mode_col, 1, cv2.LINE_AA)
 
-    cv2.putText(frame, f"FPS:{fps:.0f}", (w - 82, 30),
+    occ_str = "ON" if engine.occlusion_enabled else "OFF"
+    cv2.putText(frame, f"OCCLUSION:{occ_str}", (w - 235, 29),
+                cv2.FONT_HERSHEY_DUPLEX, 0.46, (0, 255, 255), 1, cv2.LINE_AA)
+    cv2.putText(frame, f"FPS:{fps:.0f}", (w - 82, 29),
                 cv2.FONT_HERSHEY_DUPLEX, 0.50, (0, 255, 0), 1, cv2.LINE_AA)
 
-    if tracker.has_anchor:
-        if not tracker.is_tracking:
-            draw_reference_pip(frame, tracker)
-        cv2.putText(
-            frame,
-            "Hotkeys: [R] Pick New Spot (1-Click) | [+/-] Size | [N] Next Ad | [O] Occlusion | [L] Lighting | [Q] Quit",
-            (14, h - 12), cv2.FONT_HERSHEY_SIMPLEX, 0.44, (220, 220, 220), 1, cv2.LINE_AA
-        )
+    # Bottom concise controls bar
+    help_bar = frame.copy()
+    cv2.rectangle(help_bar, (0, h - 30), (w, h), (12, 12, 12), -1)
+    cv2.addWeighted(help_bar, 0.68, frame, 0.32, 0, frame)
+    cv2.putText(
+        frame,
+        "Left-Click: Stick Poster | Right-Click/[U]: Remove | [P]: Hide/Show Cursor | [+/-]: Size | [C]: Clear All | [O]: Occlusion | [Q]: Quit",
+        (12, h - 10), cv2.FONT_HERSHEY_SIMPLEX, 0.41, (225, 225, 225), 1, cv2.LINE_AA
+    )
 
 
 def run_visualizer(source="0"):
@@ -114,15 +82,13 @@ def run_visualizer(source="0"):
     cv2.namedWindow(WINDOW_NAME)
     cv2.setMouseCallback(WINDOW_NAME, tracker.mouse_callback)
 
-    print("\n=== 1-CLICK SPATIAL WALL AD VISUALIZER ===")
-    if tracker.has_anchor:
-        print("[READY] Loaded your saved wall position (DroidCam watermark auto-masked)!")
-        print(" -> Point at your saved wall spot -> Poster appears automatically.")
-        print(" -> Press 'R' anytime to pick a new spot with JUST 1 CLICK!")
-    else:
-        print("[SETUP] Hover your mouse over the wall and LEFT-CLICK ONCE to place the poster!")
-        print(" -> Scroll wheel or [+] / [-] adjusts poster size.")
-    print(" -> Hotkeys: [R] Re-pick spot | [+/-] Resize | [N] Next Ad | [O] Occlusion | [Q] Quit\n")
+    print("\n=== MULTI-PLACE SPATIAL WALL AD VISUALIZER ===")
+    print(f"[STATUS] Saved wall places loaded: {tracker.total_spots}")
+    print(" -> Left-Click anywhere on a wall to stick a new poster (click as many places as you want!).")
+    print(" -> Pan to OTHER walls in your room and Left-Click there to stick posters on multiple walls!")
+    print(" -> Right-Click on a poster (or press 'U') to remove it; press 'C' to clear all.")
+    print(" -> Press 'P' (or SPACE) to hide/show the green placement cursor for clean broadcast viewing.")
+    print(" -> Scroll wheel or [+] / [-] resizes posters; [N] Next Ad; [O] Occlusion; [Q] Quit.\n")
 
     prev_time = time.time()
 
@@ -136,34 +102,30 @@ def run_visualizer(source="0"):
         fps = 1.0 / max(cur_time - prev_time, 1e-5)
         prev_time = cur_time
 
-        tracked_corners, frozen_override = tracker.update(live_frame)
-        display_frame = frozen_override if frozen_override is not None else live_frame.copy()
+        visible_posters = tracker.update(live_frame)
+        display_frame = engine.render_multiple_ads(live_frame, visible_posters)
 
-        if not tracker.has_anchor:
-            tracker.draw_pinning_ui(display_frame)
-        elif tracked_corners is not None:
-            display_frame = engine.render_cricket_ad(display_frame, tracked_corners)
-
-        draw_hud(display_frame, tracker, fps, engine)
+        tracker.draw_placement_ui(display_frame)
+        draw_hud(display_frame, tracker, len(visible_posters), fps, engine)
 
         cv2.imshow(WINDOW_NAME, display_frame)
         key = cv2.waitKey(1) & 0xFF
 
         if key in (ord('q'), ord('Q'), 27):
             break
-        elif key == ord(' '):
-            tracker.toggle_freeze_for_pinning()
-        elif key in (ord('r'), ord('R'), ord('c'), ord('C')):
-            tracker.reset_anchor()
-        elif key == ord('4'):
-            tracker.toggle_selection_mode()
+        elif key in (ord('p'), ord('P'), ord(' ')):
+            tracker.toggle_placement_mode()
+        elif key in (ord('u'), ord('U'), 8):  # 'U' or Backspace
+            tracker.remove_spot_at_point_or_last()
+        elif key in (ord('c'), ord('C'), ord('r'), ord('R')):
+            tracker.clear_all_anchors()
         elif key in (ord('+'), ord('=')):
             tracker.adjust_poster_size(1.10)
         elif key in (ord('-'), ord('_')):
             tracker.adjust_poster_size(0.91)
         elif key in (ord('n'), ord('N')):
             engine.next_ad()
-            print("[INFO] Switched to next sponsor ad.")
+            print("[INFO] Rotated sponsor ads.")
         elif key in (ord('o'), ord('O')):
             engine.occlusion_enabled = not engine.occlusion_enabled
             print(f"[INFO] Person Occlusion {'ENABLED' if engine.occlusion_enabled else 'DISABLED'}")

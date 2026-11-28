@@ -7,12 +7,12 @@ import os
 class CricketAdEngine:
     def __init__(self, ad_folder="assets", rotation_interval=8.0):
         """
-        Broadcast-grade Virtual Ad Engine (Cricket Match Style).
-        Fills the anchored wall quad completely with the virtual ad using ROI-accelerated:
-        - Perspective Homography Transfer (Raptor Section 3)
-        - CIELAB Real-World Lighting & Shadow Matching (Raptor Section 4)
-        - Adaptive Foreground / Player Occlusion Masking (Raptor Section 5)
-        - Dynamic Rotating Sponsor Playlist (Raptor Section 7)
+        Broadcast-grade Multi-Place Virtual Ad Engine (Cricket Match Style).
+        Features:
+        - Renders MULTIPLE posters simultaneously across the wall
+        - ROI-accelerated CIELAB Real-World Lighting & Shadow Matching (Raptor Section 4)
+        - Adaptive Foreground / Person Occlusion Masking (Raptor Section 5)
+        - Per-spot distinct Sponsor Ads + Synchronized Rotation (Raptor Section 7)
         """
         self.rotation_interval = rotation_interval
         self.last_rotation_time = time.time()
@@ -20,7 +20,6 @@ class CricketAdEngine:
         self.occlusion_enabled = True
         self.lighting_match_enabled = True
 
-        # Load rotating ad playlist (skip raw marker images if any)
         self.ads = []
         if os.path.exists(ad_folder):
             valid_exts = (".png", ".jpg", ".jpeg")
@@ -36,42 +35,44 @@ class CricketAdEngine:
             cv2.putText(fallback, "CRICKET AD", (50, 200), cv2.FONT_HERSHEY_DUPLEX, 1.5, (0, 255, 0), 2)
             self.ads.append(("default.png", fallback))
 
-    def get_current_ad(self):
-        """Returns the currently active sponsor ad and rotates on schedule."""
+    def _tick_rotation(self):
         if time.time() - self.last_rotation_time > self.rotation_interval:
             self.ad_index = (self.ad_index + 1) % len(self.ads)
             self.last_rotation_time = time.time()
-        return self.ads[self.ad_index]
+
+    def get_current_ad(self, ad_offset=0):
+        """Returns sponsor ad `(name, bgr_img)` for a given spot offset."""
+        self._tick_rotation()
+        idx = (self.ad_index + int(ad_offset)) % len(self.ads)
+        return self.ads[idx]
 
     def next_ad(self):
-        """Manually skips to the next ad in the playlist."""
+        """Manually rotates all placed wall spots to the next sponsor banner."""
         self.ad_index = (self.ad_index + 1) % len(self.ads)
         self.last_rotation_time = time.time()
 
-    def render_cricket_ad(self, frame, tracked_corners):
+    def _composite_single_into(self, clean_source_frame, canvas_frame, dst_corners, ad_offset=0):
         """
-        Warps and composites the active poster onto `tracked_corners` (TL, TR, BR, BL),
-        supporting partial off-screen panning, real-world shadows, and person occlusion.
+        Composites one poster onto `canvas_frame`, sampling real wall lighting and person
+        occlusion from `clean_source_frame` so adjacent posters never pollute color sampling.
         """
-        fh, fw = frame.shape[:2]
-        dst_corners = np.asarray(tracked_corners, dtype=np.float32).reshape(4, 2)
+        fh, fw = clean_source_frame.shape[:2]
+        dst_corners = np.asarray(dst_corners, dtype=np.float32).reshape(4, 2)
 
-        # Compute clipped ROI with padding for wall-color sampling
-        pad = 28
+        pad = 26
         x1 = max(0, int(np.floor(np.min(dst_corners[:, 0]))) - pad)
         y1 = max(0, int(np.floor(np.min(dst_corners[:, 1]))) - pad)
         x2 = min(fw, int(np.ceil(np.max(dst_corners[:, 0]))) + pad)
         y2 = min(fh, int(np.ceil(np.max(dst_corners[:, 1]))) + pad)
 
-        if x2 - x1 < 4 or y2 - y1 < 4:
-            return frame
+        if x2 - x1 < 6 or y2 - y1 < 6:
+            return
 
         roi_w = x2 - x1
         roi_h = y2 - y1
         local_corners = dst_corners - np.array([[x1, y1]], dtype=np.float32)
 
-        # 1. Get active ad image
-        _, ad_img = self.get_current_ad()
+        _, ad_img = self.get_current_ad(ad_offset=ad_offset)
         ah, aw = ad_img.shape[:2]
         src_pts = np.array([
             [0, 0],
@@ -80,64 +81,79 @@ class CricketAdEngine:
             [0, ah - 1]
         ], dtype=np.float32)
 
-        # 2. Homography directly into the cropped ROI (10x faster than full-frame warp)
         H, _ = cv2.findHomography(src_pts, local_corners)
         if H is None:
-            return frame
+            return
 
         warped_roi = cv2.warpPerspective(ad_img, H, (roi_w, roi_h), flags=cv2.INTER_LINEAR)
-        frame_roi = frame[y1:y2, x1:x2]
+        clean_roi = clean_source_frame[y1:y2, x1:x2]
 
         ad_mask = np.zeros((roi_h, roi_w), dtype=np.uint8)
         cv2.fillConvexPoly(ad_mask, np.round(local_corners).astype(np.int32), 255)
         if not np.any(ad_mask):
-            return frame
+            return
 
-        # 3. Realistic Lighting & Shadow Matching (CIELAB L* transfer inside ROI)
+        # Realistic Wall Lighting & Shadow Matching (CIELAB L* transfer)
         if self.lighting_match_enabled:
-            frame_lab = cv2.cvtColor(frame_roi, cv2.COLOR_BGR2LAB)
+            frame_lab = cv2.cvtColor(clean_roi, cv2.COLOR_BGR2LAB)
             ad_lab = cv2.cvtColor(warped_roi, cv2.COLOR_BGR2LAB)
             wall_l = frame_lab[:, :, 0].astype(np.float32) / 255.0
             ad_lab[:, :, 0] = np.clip(ad_lab[:, :, 0] * (0.38 + 0.62 * wall_l), 0, 255).astype(np.uint8)
             warped_roi = cv2.cvtColor(ad_lab, cv2.COLOR_LAB2BGR)
 
-        # 4. Player / Person Occlusion Masking (Adaptive HSV Wall Chroma-Key inside ROI)
+        # Person / Foreground Occlusion (hands & people stay IN FRONT of the wall poster)
         final_mask = ad_mask
         if self.occlusion_enabled:
             dilated = cv2.dilate(ad_mask, cv2.getStructuringElement(cv2.MORPH_RECT, (23, 23)))
             surrounding_wall = cv2.bitwise_and(dilated, cv2.bitwise_not(ad_mask))
-            wall_pixels = frame_roi[surrounding_wall > 0]
+            wall_pixels = clean_roi[surrounding_wall > 0]
 
             if len(wall_pixels) > 50:
                 wall_hsv = cv2.cvtColor(wall_pixels.reshape(-1, 1, 3), cv2.COLOR_BGR2HSV).reshape(-1, 3)
                 med_hsv = np.median(wall_hsv, axis=0)
 
-                roi_hsv = cv2.cvtColor(frame_roi, cv2.COLOR_BGR2HSV).astype(np.float32)
+                roi_hsv = cv2.cvtColor(clean_roi, cv2.COLOR_BGR2HSV).astype(np.float32)
                 diff = np.abs(roi_hsv - med_hsv.astype(np.float32))
                 diff[:, :, 0] = np.minimum(diff[:, :, 0], 180.0 - diff[:, :, 0])
-                # Weight Hue & Saturation higher than Value so soft wall shadows don't look like foreground
-                color_dist = np.sqrt((1.4 * diff[:, :, 0]) ** 2 + (1.1 * diff[:, :, 1]) ** 2 + (0.6 * diff[:, :, 2]) ** 2)
+                color_dist = np.sqrt(
+                    (1.4 * diff[:, :, 0]) ** 2 +
+                    (1.1 * diff[:, :, 1]) ** 2 +
+                    (0.6 * diff[:, :, 2]) ** 2
+                )
 
                 fg_mask = (color_dist > 48.0).astype(np.uint8) * 255
                 fg_inside = cv2.bitwise_and(fg_mask, ad_mask)
-                # Opening with 9x9 ellipse strips thin digital watermark text ("using droidcam.app")
-                # while keeping real foreground objects (hands, arms, people) solid!
+                # Strip thin digital camera watermarks ("using droidcam.app") while keeping hands/bodies solid
                 k_open = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (9, 9))
                 k_close = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (7, 7))
                 fg_inside = cv2.morphologyEx(fg_inside, cv2.MORPH_OPEN, k_open)
                 fg_inside = cv2.morphologyEx(fg_inside, cv2.MORPH_CLOSE, k_close)
                 final_mask = cv2.bitwise_and(ad_mask, cv2.bitwise_not(fg_inside))
 
-        # 5. Feather mask edges slightly (1 px) for broadcast anti-aliasing & composite back into frame
         soft_mask = cv2.GaussianBlur(final_mask, (3, 3), 0).astype(np.float32) / 255.0
         alpha_3ch = soft_mask[:, :, None]
 
-        result = frame.copy()
-        blended_roi = (frame_roi.astype(np.float32) * (1.0 - alpha_3ch) +
-                       warped_roi.astype(np.float32) * alpha_3ch).astype(np.uint8)
-        result[y1:y2, x1:x2] = blended_roi
+        canvas_roi = canvas_frame[y1:y2, x1:x2]
+        blended = (
+            canvas_roi.astype(np.float32) * (1.0 - alpha_3ch) +
+            warped_roi.astype(np.float32) * alpha_3ch
+        ).astype(np.uint8)
+        canvas_frame[y1:y2, x1:x2] = blended
 
-        # Subtle outline around the anchored poster
-        corner_pts = np.round(dst_corners).astype(np.int32)
-        cv2.polylines(result, [corner_pts], isClosed=True, color=(0, 255, 0), thickness=2, lineType=cv2.LINE_AA)
-        return result
+    def render_cricket_ad(self, frame, tracked_corners, ad_offset=0):
+        """Renders a single poster onto a copy of `frame`."""
+        canvas = frame.copy()
+        self._composite_single_into(frame, canvas, tracked_corners, ad_offset=ad_offset)
+        return canvas
+
+    def render_multiple_ads(self, frame, visible_posters):
+        """
+        Renders all visible wall posters `[(spot_id, corners_4x2, ad_offset), ...]` in a single pass.
+        """
+        if not visible_posters:
+            return frame
+
+        canvas = frame.copy()
+        for spot_id, corners, ad_offset in visible_posters:
+            self._composite_single_into(frame, canvas, corners, ad_offset=ad_offset)
+        return canvas

@@ -97,6 +97,16 @@ Implements **Sections 2 & 3 of the Raptor Broadcast Architecture** (`ORB + CLAHE
 
 ---
 
+## 📌 Multi-Place Spatial Wall Anchor (Zero-Rotation Pasted Posters)
+
+Implements **Multi-Place & Multi-Wall Anchoring** with **Zero-Rotation Wall Projection**:
+
+* **Select Multiple Places (Same Wall or Different Walls)**: Left-click as many places as you want on a wall—or pan your phone to other walls around the room and stick posters there too! Each placed spot automatically shows its own sponsor banner.
+* **Stays Stuck to the Wall Without Rotating or Changing Angle**: Tracks the exact 3D wall position `(cx, cy)` and camera distance across pan, tilt, zoom, and 30°+ side camera angles (`0.08–0.10 px` precision) while keeping every poster **strictly upright (`0.00°` rotation, `90.00°` corners)** so posters never tilt crookedly or twist.
+* **Automatic Show / Hide**: Whichever wall spots are currently in your camera view appear automatically; spots on walls behind or outside the camera view hide automatically.
+
+---
+
 ### How to Run:
 
 ```bash
@@ -109,13 +119,13 @@ python main.py 0
 *(Or simply run `python main.py` and follow the prompt).*
 
 ### Controls:
-* **1 Left Mouse Click**: Click **ONCE** on the target wall spot to place & anchor the poster immediately!
-* **Mouse Scroll Wheel** or **`+` / `-`**: Resize the poster larger or smaller (works both before and after clicking!).
-* **`4`**: Optional toggle between **1-Click Center Placement** (default) and **4-Corner Custom Quad** mode.
-* **`SPACE`**: Optional manual freeze/unfreeze before clicking.
-* **`R`**: Clear saved anchor and pick a new wall position with 1 click.
-* **`N`**: Switch to the next rotating sponsor ad.
-* **`O`**: Toggle Person Occlusion ON/OFF (hands/people stay in front of the ad).
+* **Left Mouse Click**: Stick a new poster at that wall position (click as many places as you want!).
+* **Right Mouse Click** (on a poster) or **`U`**: Remove that poster (or undo the last placed poster).
+* **`P`** or **`SPACE`**: Hide/Show the green placement cursor box for a clean broadcast view (in Broadcast View, **Double-Click** still sticks a new poster!).
+* **`C`** or **`R`**: Clear **all** saved wall places to start fresh.
+* **Mouse Scroll Wheel** or **`+` / `-`**: Resize posters larger or smaller.
+* **`N`**: Rotate all placed spots to the next sponsor ad.
+* **`O`**: Toggle Person Occlusion ON/OFF (hands/people stay in front of the posters).
 * **`L`**: Toggle Real-World Lighting & Shadows ON/OFF.
 * **`Q`** or **`ESC`**: Quit the visualizer.
 
