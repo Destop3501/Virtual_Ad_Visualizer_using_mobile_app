@@ -42,11 +42,12 @@ def run_visualizer(source="0", poster_path="assets/sample_poster.png"):
         return
 
     detector = WallDetector(smoothing_alpha=0.35, max_missing_frames=4)
-    warper = HomographyWarper(poster_image_path=poster_path, alpha=0.95)
+    warper = HomographyWarper(poster_image_path=poster_path, poster_scale=0.5)
 
     print("\n[READY] Camera started!")
-    print("-> Point camera at a wall: Ad poster will appear automatically.")
-    print("-> Point camera away: Ad poster will hide automatically.")
+    print("-> Point camera at a wall: Wall space is highlighted in GREEN.")
+    print("-> Ad poster is placed in the MIDDLE of the wall at 50% size.")
+    print("-> Point camera away: Ad poster and wall highlight will hide automatically.")
     print("-> Press 'Q' or 'ESC' to exit.\n")
 
     prev_time = time.time()
@@ -64,10 +65,10 @@ def run_visualizer(source="0", poster_path="assets/sample_poster.png"):
         # Automatically detect wall surface
         wall_corners = detector.detect_wall(frame)
 
-        # If wall is detected, overlay the poster with perspective homography
+        # If wall is detected, highlight wall in green and overlay poster at 50% center size
         wall_detected = wall_corners is not None
         if wall_detected:
-            frame = warper.overlay_poster(frame, wall_corners)
+            frame = warper.overlay_poster_on_wall(frame, wall_corners)
 
         # Draw clean status bar
         draw_status(frame, wall_detected, fps)

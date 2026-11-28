@@ -16,7 +16,7 @@ This guide explains how to connect your mobile phone camera to your laptop and s
 1. **Python 3.8+** installed on your laptop.
 2. Required Python libraries:
    ```bash
-   pip install opencv-python
+   pip install opencv-python numpy
    ```
 3. A smartphone (Android or iOS) with the **DroidCam** app installed from the Google Play Store or Apple App Store.
 
@@ -58,14 +58,14 @@ This method registers a virtual camera driver in Windows, allowing OpenCV to acc
 
 ---
 
-<<<<<<< HEAD
-## 🎯 Fully Automatic Wall Detection & Poster Visualization
+## 🎯 Fully Automatic Wall Detection & 50% Centered Poster
 
 The visualizer operates **100% automatically**:
 
-* **When a wall / surface is detected**: The ad poster is immediately warped into perspective and displayed directly on the wall.
-* **When the camera points away from the wall**: The poster disappears automatically, showing only the clean camera feed.
-* **No manual locking or keystrokes required** — the poster dynamically tracks and follows the wall as you move the camera.
+* **Wall Space Selection in Green**: When a wall surface is detected by the camera, the entire available wall area is highlighted with a **green outline, corner pins, and a semi-transparent green tint**.
+* **Centered 50% Ad Poster**: Instead of stretching across the entire wall, the ad poster is mathematically positioned in the **exact center of the wall at 50% size** using perspective-correct homography.
+* **Automatic Hide**: When the camera points away from the wall, the green highlight and the poster disappear automatically.
+* **No Manual Keys Needed**: Seamless dynamic tracking with temporal smoothing as you move your mobile camera.
 
 ### How to Run:
 
@@ -87,22 +87,19 @@ Replace [`assets/sample_poster.png`](assets/sample_poster.png) with your own adv
 ---
 
 ## 🧪 Testing the Camera Feed (Raw Feed)
-=======
-## 🧪 Testing the Camera Feed
->>>>>>> d6f44e8f5bb6347d856c6ea9c64b66dc494b1ea9
 
-A camera test script [`test_camera.py`](test_camera.py) is included in this repository.
+A camera test script [`tests/test_camera.py`](tests/test_camera.py) is included in this repository.
 
 ### Option A: Interactive Mode
 Run the script without arguments and follow the interactive prompts:
 ```bash
-python test_camera.py
+python tests/test_camera.py
 ```
 
 ### Option B: Direct URL Argument (Method 1 - Wi-Fi)
 Pass your phone's DroidCam stream URL directly:
 ```bash
-python test_camera.py "http://192.168.1.15:4747/video"
+python tests/test_camera.py "http://192.168.1.15:4747/video"
 ```
 *(Replace `192.168.1.15` with your actual phone IP).*
 
@@ -110,10 +107,10 @@ python test_camera.py "http://192.168.1.15:4747/video"
 If you connected via the DroidCam Windows Client:
 ```bash
 # If your laptop has no internal webcam, use index 0:
-python test_camera.py 0
+python tests/test_camera.py 0
 
 # If your laptop has a built-in webcam, DroidCam is usually index 1:
-python test_camera.py 1
+python tests/test_camera.py 1
 ```
 
 > **To exit the camera feed:** Click on the video display window and press the **`q`** key.
