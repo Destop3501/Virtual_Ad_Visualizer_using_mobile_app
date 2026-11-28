@@ -58,6 +58,7 @@ This method registers a virtual camera driver in Windows, allowing OpenCV to acc
 
 ---
 
+<<<<<<< HEAD
 ## 🎯 Fully Automatic Wall Detection & Poster Visualization
 
 The visualizer operates **100% automatically**:
@@ -86,6 +87,9 @@ Replace [`assets/sample_poster.png`](assets/sample_poster.png) with your own adv
 ---
 
 ## 🧪 Testing the Camera Feed (Raw Feed)
+=======
+## 🧪 Testing the Camera Feed
+>>>>>>> d6f44e8f5bb6347d856c6ea9c64b66dc494b1ea9
 
 A camera test script [`test_camera.py`](test_camera.py) is included in this repository.
 
