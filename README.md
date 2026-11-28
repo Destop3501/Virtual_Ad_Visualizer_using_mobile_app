@@ -58,6 +58,21 @@ This method registers a virtual camera driver in Windows, allowing OpenCV to acc
 
 ---
 
+## 🏏 Cricket Match Virtual Ads on Your Wall (Raptor Architecture)
+
+This project brings the broadcast technology used in cricket matches (such as IPL and ICC World Cups for virtual pitch and boundary ads) directly onto your room wall using your mobile camera.
+
+### The 4 Pillars Implemented (from Raptor Architecture):
+
+| Feature | Broadcast Cricket Technique | How It Works on Your Wall |
+| :--- | :--- | :--- |
+| **1. 3D Perspective Projection** | Section 3: Homography Transfer | Calculates $H = \text{cv2.findHomography}()$ so the ad adheres flatly to the wall with true perspective foreshortening. |
+| **2. Player / Person Occlusion** | Section 5: Adaptive Chroma-Key | When a person walks or holds their hand/arm in front of the wall, **they stay in front of the ad** (the ad doesn't draw over them!). |
+| **3. Lighting & Shadow Integration** | Section 4: CIELAB $L^*$ Match | The virtual ad samples real-world wall luminance. If a shadow is cast on the wall, it naturally falls on the virtual ad. |
+| **4. Dynamic Sponsor Rotation** | Section 7: Rotating Ad Playlist | Auto-rotates sponsor ads every 8 seconds (or press `N` to switch), just like sponsor transitions during overs. |
+
+---
+
 ## 🎯 Fully Automatic Wall Detection & 50% Centered Poster
 
 The visualizer operates **100% automatically**:
@@ -66,6 +81,12 @@ The visualizer operates **100% automatically**:
 * **Centered 50% Ad Poster**: Instead of stretching across the entire wall, the ad poster is mathematically positioned in the **exact center of the wall at 50% size** using perspective-correct homography.
 * **Automatic Hide**: When the camera points away from the wall, the green highlight and the poster disappear automatically.
 * **No Manual Keys Needed**: Seamless dynamic tracking with temporal smoothing as you move your mobile camera.
+
+### Broadcast Hotkeys:
+* **`N`**: Switch to the **Next Sponsor Ad** immediately.
+* **`O`**: Toggle **Player / Person Occlusion** ON/OFF (see how your hand/body stays in front of the ad).
+* **`L`**: Toggle **Real-World Lighting & Shadow Blending** ON/OFF.
+* **`Q`** or **`ESC`**: Quit the visualizer.
 
 ### How to Run:
 
