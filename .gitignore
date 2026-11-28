@@ -2,3 +2,5 @@ __pycache__/
 *.pyc
 .vscode/
 .idea/
+anchor_data/
+pinned_ad_position.json

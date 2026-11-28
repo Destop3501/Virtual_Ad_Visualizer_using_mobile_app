@@ -73,25 +73,27 @@ This project brings the broadcast technology used in cricket matches (such as IP
 
 ---
 
-## 📌 Pinned Wall Position — 100% Full Poster Placement
+## 📌 Spatial Wall Anchor & Relocalization (Auto Show When Looking at the Wall)
 
-This system uses the operator pin-down method from **Section 2 & 3 of the Raptor Broadcast Architecture**:
+Implements **Sections 2 & 3 of the Raptor Broadcast Architecture** (`ORB + CLAHE + USAC_MAGSAC + Lucas-Kanade Optical Flow + One-Euro Filter`):
 
 ```
- 1. Click 4 Corners on Wall:       2. Poster Fully Fills the Square:
-    P1 (Top-Left) ─── P2 (Top-Right)      ┌─────────────────────────────┐
-         │                 │              │                             │
-         │                 │       ───>   │      CRICKET AD POSTER      │
-         │                 │              │      (100% FULL SQUARE)     │
-    P4 (Bot-Left) ─── P3 (Bot-Right)      └─────────────────────────────┘
-                                          Saved to: pinned_ad_position.json
+ 1. Select Wall Spot ONCE               2. Point Camera Away             3. Return to That Wall Spot
+ ┌───────────────────────────┐          ┌───────────────────────────┐    ┌───────────────────────────┐
+ │ [Door]   P1───P2  [Switch]│          │                           │    │  [Door]  ┌─────┐ [Switch] │
+ │          │     │          │   ───>   │   (Poster Automatically   │ ─> │          │ AD  │          │
+ │          P4───P3          │          │         HIDDEN)           │    │          └─────┘          │
+ └───────────────────────────┘          └───────────────────────────┘    └───────────────────────────┘
+ Saves Reference Wall + 4 Corners        No false screen-stuck overlay    Recognizes landmarks & locks!
 ```
 
-### Features:
-1. **Full Poster in the Pinned Square**: The poster completely fills the pinned 4-corner boundary.
-2. **Persistent Position**: The 4 corners are saved to `pinned_ad_position.json`. Every time you run the application, the poster immediately displays in that exact position without needing to re-pin.
-3. **Player / Person Occlusion Active**: If you or anyone walks or waves your hand in front of the pinned wall square, **your body/hand stays in FRONT of the ad**!
-4. **Re-pin Anytime**: Press **`R`** to clear and click 4 new corners anywhere on your wall.
+### How It Works:
+1. **Reference Wall Anchor (`anchor_data/`)**: When you click 4 corners on your wall, the engine freezes the frame so all 4 points align cleanly, then saves both the **Reference Wall image** (`reference_wall.png`) and the **4 wall corners** (`wall_anchor.json`).
+2. **Automatic Hide When Pointing Away**: When you pan or walk away from that physical wall spot, the poster **automatically disappears** instead of staying stuck on your screen.
+3. **Automatic Re-Detection Every Time You Return**: A background thread matches live camera frames against the saved Reference Wall using `CLAHE + Multi-Scale ORB + USAC_MAGSAC` Homography + gradient structural verification. The instant your camera sees that wall spot again, it recovers the exact 3D perspective angle and **automatically displays the poster on that exact spot**.
+4. **60 FPS Optical Flow + One-Euro Stabilization**: Forward-backward `Pyramidal Lucas-Kanade Optical Flow` tracks pan/tilt/zoom smoothly while rejecting moving hands/people in front of the wall, and a `One-Euro Filter` removes hand-shake jitter.
+
+> **Tip for Best Recognition:** When selecting your wall spot, keep at least one natural room landmark in the camera frame (such as a wall corner, doorframe, ceiling/floor edge, switchboard, AC, or picture frame) so the camera has unique visual features to recognize that wall spot!
 
 ---
 
@@ -104,31 +106,20 @@ python main.py "http://<PHONE_IP>:4747/video"
 # Or using USB / laptop webcam:
 python main.py 0
 ```
+*(Or simply run `python main.py` and follow the prompt).*
 
 ### Controls:
-* **Left Mouse Click**: Click 4 points on the wall (1. Top-Left $\to$ 2. Top-Right $\to$ 3. Bottom-Right $\to$ 4. Bottom-Left).
-* **`R`**: Reset and Re-pin the wall position.
+* **Left Mouse Click**: Click 4 corners on the target wall (frame auto-freezes on your 1st click so all 4 corners align cleanly).
+* **Right Mouse Click**: Undo the last clicked corner while pinning.
+* **`SPACE`**: Manually freeze/unfreeze the frame before clicking corners.
+* **`R`**: Clear saved anchor and select a new wall position.
 * **`N`**: Switch to the next rotating sponsor ad.
-* **`O`**: Toggle Person Occlusion ON/OFF.
+* **`O`**: Toggle Person Occlusion ON/OFF (hands/people stay in front of the ad).
 * **`L`**: Toggle Real-World Lighting & Shadows ON/OFF.
 * **`Q`** or **`ESC`**: Quit the visualizer.
 
-### How to Run:
-
-```bash
-# Using DroidCam Wi-Fi stream:
-python main.py "http://<PHONE_IP>:4747/video"
-
-# Or using USB / default webcam index:
-python main.py 0
-```
-*(Or simply run `python main.py` and enter the IP displayed in your DroidCam app).*
-
-### Controls:
-* **`Q`** or **`ESC`**: Quit the visualizer.
-
-### Customizing the Poster:
-Replace [`assets/sample_poster.png`](assets/sample_poster.png) with your own advertisement banner (JPG or PNG) to display your custom poster.
+### Customizing the Ads:
+Drop any `.png` or `.jpg` banners into [`assets/`](assets/) and the engine will automatically rotate through them on the anchored wall spot.
 
 ---
 
