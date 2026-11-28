@@ -120,9 +120,12 @@ class CricketAdEngine:
 
                 fg_mask = (color_dist > 48.0).astype(np.uint8) * 255
                 fg_inside = cv2.bitwise_and(fg_mask, ad_mask)
-                k = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (5, 5))
-                fg_inside = cv2.morphologyEx(fg_inside, cv2.MORPH_OPEN, k)
-                fg_inside = cv2.morphologyEx(fg_inside, cv2.MORPH_CLOSE, k)
+                # Opening with 9x9 ellipse strips thin digital watermark text ("using droidcam.app")
+                # while keeping real foreground objects (hands, arms, people) solid!
+                k_open = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (9, 9))
+                k_close = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (7, 7))
+                fg_inside = cv2.morphologyEx(fg_inside, cv2.MORPH_OPEN, k_open)
+                fg_inside = cv2.morphologyEx(fg_inside, cv2.MORPH_CLOSE, k_close)
                 final_mask = cv2.bitwise_and(ad_mask, cv2.bitwise_not(fg_inside))
 
         # 5. Feather mask edges slightly (1 px) for broadcast anti-aliasing & composite back into frame

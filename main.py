@@ -1,13 +1,14 @@
 """
-Virtual Ad Visualizer - Spatial Wall Anchor & Relocalization (Raptor Broadcast Style)
+Virtual Ad Visualizer - 1-Click Spatial Wall Anchor (SIFT + Watermark-Masked Tracking)
 
 Workflow:
-1. Point your mobile camera at the desired spot on a wall and click 4 corners ONCE.
-   - Saves a Reference Wall snapshot + 4 corners (`anchor_data/`).
-2. Move your mobile camera anywhere around the room:
+1. Move your mouse over the live wall feed and CLICK JUST ONCE where you want the poster!
+   - Scroll wheel or [+] / [-] resizes the poster anytime.
+   - Automatically ignores DroidCam / camera-app watermarks ("using droidcam.app").
+2. Move your mobile camera freely around the room:
    - Pointing AWAY from that wall spot -> Poster AUTOMATICALLY HIDES.
-   - Every time you come BACK to that wall position -> Camera recognizes the wall landmarks,
-     recovers the live 3D perspective angle, and AUTOMATICALLY SHOWS the poster on that exact spot!
+   - Coming BACK to that wall spot -> Recognizes real room landmarks (even a single wall socket!)
+     and AUTOMATICALLY SHOWS the poster in that exact wall position!
 """
 
 import sys
@@ -17,25 +18,28 @@ import numpy as np
 from src.wall_anchor_tracker import WallAnchorTracker
 from src.cricket_ad_engine import CricketAdEngine
 
-WINDOW_NAME = "Virtual Ad Visualizer - Spatial Wall Anchor"
+WINDOW_NAME = "Virtual Ad Visualizer - 1-Click Wall Anchor"
 
 
 def draw_reference_pip(frame, tracker):
     """
-    When scanning for the saved wall, draws a small picture-in-picture preview of the saved
-    target wall in the bottom-right corner so the operator remembers the exact anchored spot.
+    Shows a small picture-in-picture preview of the saved target wall in the corner
+    whenever the camera is pointing away and scanning for the wall.
     """
-    if tracker.ref_bgr is None or tracker.ref_corners is None:
+    if tracker.ref_bgr_full is None or tracker.ref_corners_full is None:
         return
 
     fh, fw = frame.shape[:2]
-    pip_w, pip_h = 140, 100
+    pip_w, pip_h = 150, 100
     if fw < 360 or fh < 260:
         return
 
-    rh, rw = tracker.ref_bgr.shape[:2]
-    pip = cv2.resize(tracker.ref_bgr, (pip_w, pip_h), interpolation=cv2.INTER_AREA)
-    scaled_pts = tracker.ref_corners.copy()
+    rh, rw = tracker.ref_bgr_full.shape[:2]
+    pip = cv2.resize(tracker.ref_bgr_full, (pip_w, pip_h), interpolation=cv2.INTER_AREA)
+
+    c = np.mean(tracker.ref_corners_full, axis=0, keepdims=True)
+    scaled_full = c + (tracker.ref_corners_full - c) * tracker.poster_scale_factor
+    scaled_pts = scaled_full.copy()
     scaled_pts[:, 0] *= pip_w / float(rw)
     scaled_pts[:, 1] *= pip_h / float(rh)
     cv2.polylines(pip, [np.round(scaled_pts).astype(np.int32)], True, (0, 255, 0), 2)
@@ -44,27 +48,29 @@ def draw_reference_pip(frame, tracker):
     y1 = fh - pip_h - 36
     frame[y1:y1 + pip_h, x1:x1 + pip_w] = pip
     cv2.rectangle(frame, (x1, y1), (x1 + pip_w, y1 + pip_h), (0, 165, 255), 2)
-    cv2.putText(frame, "SAVED WALL SPOT", (x1 + 4, y1 - 6),
+    cv2.putText(frame, "SAVED WALL SPOT", (x1 + 6, y1 - 6),
                 cv2.FONT_HERSHEY_SIMPLEX, 0.42, (0, 200, 255), 1, cv2.LINE_AA)
 
 
 def draw_hud(frame, tracker, fps, engine):
     h, w = frame.shape[:2]
 
-    # Top translucent broadcast bar
     overlay = frame.copy()
     cv2.rectangle(overlay, (0, 0), (w, 50), (12, 12, 12), -1)
     cv2.addWeighted(overlay, 0.72, frame, 0.28, 0, frame)
 
     if not tracker.has_anchor:
         dot_color = (0, 215, 255)
-        status_text = f"STEP 1: SELECT WALL POSITION ({len(tracker.pin_points)}/4)"
+        if tracker.single_click_mode:
+            status_text = "CLICK ONCE ON WALL TO PLACE POSTER"
+        else:
+            status_text = f"CLICK 4 WALL CORNERS ({len(tracker.pin_points)}/4)"
     elif tracker.is_tracking:
         dot_color = (0, 255, 0)
-        status_text = "WALL POSITION RECOGNIZED: AD LIVE"
+        status_text = "WALL POSITION LOCKED: AD LIVE"
     else:
         dot_color = (0, 165, 255)
-        status_text = "POINT CAMERA AT SAVED WALL..."
+        status_text = "SEARCHING FOR SAVED WALL SPOT..."
 
     cv2.circle(frame, (22, 25), 8, dot_color, -1)
     cv2.putText(frame, status_text, (38, 30), cv2.FONT_HERSHEY_DUPLEX, 0.54, dot_color, 1, cv2.LINE_AA)
@@ -72,9 +78,10 @@ def draw_hud(frame, tracker, fps, engine):
     if tracker.has_anchor:
         ad_name, _ = engine.get_current_ad()
         occ_str = "ON" if engine.occlusion_enabled else "OFF"
-        cv2.putText(frame, f"AD: {ad_name}", (385, 30),
-                    cv2.FONT_HERSHEY_DUPLEX, 0.48, (240, 240, 240), 1, cv2.LINE_AA)
-        cv2.putText(frame, f"OCCLUSION:{occ_str}", (w - 235, 30),
+        if w >= 800:
+            cv2.putText(frame, f"AD: {ad_name}", (410, 30),
+                        cv2.FONT_HERSHEY_DUPLEX, 0.48, (240, 240, 240), 1, cv2.LINE_AA)
+        cv2.putText(frame, f"OCCLUSION:{occ_str}", (w - 240, 30),
                     cv2.FONT_HERSHEY_DUPLEX, 0.46, (0, 255, 255), 1, cv2.LINE_AA)
 
     cv2.putText(frame, f"FPS:{fps:.0f}", (w - 82, 30),
@@ -83,8 +90,11 @@ def draw_hud(frame, tracker, fps, engine):
     if tracker.has_anchor:
         if not tracker.is_tracking:
             draw_reference_pip(frame, tracker)
-        cv2.putText(frame, "Hotkeys: [R] Select New Wall Position | [N] Next Ad | [O] Occlusion | [L] Lighting | [Q] Quit",
-                    (14, h - 12), cv2.FONT_HERSHEY_SIMPLEX, 0.45, (220, 220, 220), 1, cv2.LINE_AA)
+        cv2.putText(
+            frame,
+            "Hotkeys: [R] Pick New Spot (1-Click) | [+/-] Size | [N] Next Ad | [O] Occlusion | [L] Lighting | [Q] Quit",
+            (14, h - 12), cv2.FONT_HERSHEY_SIMPLEX, 0.44, (220, 220, 220), 1, cv2.LINE_AA
+        )
 
 
 def run_visualizer(source="0"):
@@ -96,22 +106,23 @@ def run_visualizer(source="0"):
         print("Please verify DroidCam Wi-Fi IP/Port or USB connection.")
         return
 
-    tracker = WallAnchorTracker()
     engine = CricketAdEngine(ad_folder="assets", rotation_interval=8.0)
+    _, first_ad = engine.get_current_ad()
+    aspect = first_ad.shape[1] / float(max(first_ad.shape[0], 1))
+    tracker = WallAnchorTracker(poster_aspect=aspect)
 
     cv2.namedWindow(WINDOW_NAME)
     cv2.setMouseCallback(WINDOW_NAME, tracker.mouse_callback)
 
-    print("\n=== SPATIAL WALL AD VISUALIZER (RAPTOR ENGINE) ===")
+    print("\n=== 1-CLICK SPATIAL WALL AD VISUALIZER ===")
     if tracker.has_anchor:
-        print("[READY] Saved wall position loaded!")
-        print(" -> Whenever your camera points at that wall spot, the poster appears automatically.")
-        print(" -> When you move the camera elsewhere, the poster hides automatically.")
-        print(" -> Press 'R' anytime to pick a new wall spot.")
+        print("[READY] Loaded your saved wall position (DroidCam watermark auto-masked)!")
+        print(" -> Point at your saved wall spot -> Poster appears automatically.")
+        print(" -> Press 'R' anytime to pick a new spot with JUST 1 CLICK!")
     else:
-        print("[SETUP] Point your camera at the target wall (keep a corner/edge/switch in frame).")
-        print(" -> Click the 4 corners where you want the poster placed.")
-    print(" -> Hotkeys: [R] Re-select wall | [N] Next Ad | [O] Occlusion | [L] Lighting | [Q] Quit\n")
+        print("[SETUP] Hover your mouse over the wall and LEFT-CLICK ONCE to place the poster!")
+        print(" -> Scroll wheel or [+] / [-] adjusts poster size.")
+    print(" -> Hotkeys: [R] Re-pick spot | [+/-] Resize | [N] Next Ad | [O] Occlusion | [Q] Quit\n")
 
     prev_time = time.time()
 
@@ -144,6 +155,12 @@ def run_visualizer(source="0"):
             tracker.toggle_freeze_for_pinning()
         elif key in (ord('r'), ord('R'), ord('c'), ord('C')):
             tracker.reset_anchor()
+        elif key == ord('4'):
+            tracker.toggle_selection_mode()
+        elif key in (ord('+'), ord('=')):
+            tracker.adjust_poster_size(1.10)
+        elif key in (ord('-'), ord('_')):
+            tracker.adjust_poster_size(0.91)
         elif key in (ord('n'), ord('N')):
             engine.next_ad()
             print("[INFO] Switched to next sponsor ad.")

@@ -109,10 +109,11 @@ python main.py 0
 *(Or simply run `python main.py` and follow the prompt).*
 
 ### Controls:
-* **Left Mouse Click**: Click 4 corners on the target wall (frame auto-freezes on your 1st click so all 4 corners align cleanly).
-* **Right Mouse Click**: Undo the last clicked corner while pinning.
-* **`SPACE`**: Manually freeze/unfreeze the frame before clicking corners.
-* **`R`**: Clear saved anchor and select a new wall position.
+* **1 Left Mouse Click**: Click **ONCE** on the target wall spot to place & anchor the poster immediately!
+* **Mouse Scroll Wheel** or **`+` / `-`**: Resize the poster larger or smaller (works both before and after clicking!).
+* **`4`**: Optional toggle between **1-Click Center Placement** (default) and **4-Corner Custom Quad** mode.
+* **`SPACE`**: Optional manual freeze/unfreeze before clicking.
+* **`R`**: Clear saved anchor and pick a new wall position with 1 click.
 * **`N`**: Switch to the next rotating sponsor ad.
 * **`O`**: Toggle Person Occlusion ON/OFF (hands/people stay in front of the ad).
 * **`L`**: Toggle Real-World Lighting & Shadows ON/OFF.
