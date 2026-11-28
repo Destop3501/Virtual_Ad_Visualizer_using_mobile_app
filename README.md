@@ -73,19 +73,44 @@ This project brings the broadcast technology used in cricket matches (such as IP
 
 ---
 
-## 🎯 Fully Automatic Wall Detection & 50% Centered Poster
+## 📌 Pinned Wall Position — 100% Full Poster Placement
 
-The visualizer operates **100% automatically**:
+This system uses the operator pin-down method from **Section 2 & 3 of the Raptor Broadcast Architecture**:
 
-* **Wall Space Selection in Green**: When a wall surface is detected by the camera, the entire available wall area is highlighted with a **green outline, corner pins, and a semi-transparent green tint**.
-* **Centered 50% Ad Poster**: Instead of stretching across the entire wall, the ad poster is mathematically positioned in the **exact center of the wall at 50% size** using perspective-correct homography.
-* **Automatic Hide**: When the camera points away from the wall, the green highlight and the poster disappear automatically.
-* **No Manual Keys Needed**: Seamless dynamic tracking with temporal smoothing as you move your mobile camera.
+```
+ 1. Click 4 Corners on Wall:       2. Poster Fully Fills the Square:
+    P1 (Top-Left) ─── P2 (Top-Right)      ┌─────────────────────────────┐
+         │                 │              │                             │
+         │                 │       ───>   │      CRICKET AD POSTER      │
+         │                 │              │      (100% FULL SQUARE)     │
+    P4 (Bot-Left) ─── P3 (Bot-Right)      └─────────────────────────────┘
+                                          Saved to: pinned_ad_position.json
+```
 
-### Broadcast Hotkeys:
-* **`N`**: Switch to the **Next Sponsor Ad** immediately.
-* **`O`**: Toggle **Player / Person Occlusion** ON/OFF (see how your hand/body stays in front of the ad).
-* **`L`**: Toggle **Real-World Lighting & Shadow Blending** ON/OFF.
+### Features:
+1. **Full Poster in the Pinned Square**: The poster completely fills the pinned 4-corner boundary.
+2. **Persistent Position**: The 4 corners are saved to `pinned_ad_position.json`. Every time you run the application, the poster immediately displays in that exact position without needing to re-pin.
+3. **Player / Person Occlusion Active**: If you or anyone walks or waves your hand in front of the pinned wall square, **your body/hand stays in FRONT of the ad**!
+4. **Re-pin Anytime**: Press **`R`** to clear and click 4 new corners anywhere on your wall.
+
+---
+
+### How to Run:
+
+```bash
+# Using DroidCam Wi-Fi stream:
+python main.py "http://<PHONE_IP>:4747/video"
+
+# Or using USB / laptop webcam:
+python main.py 0
+```
+
+### Controls:
+* **Left Mouse Click**: Click 4 points on the wall (1. Top-Left $\to$ 2. Top-Right $\to$ 3. Bottom-Right $\to$ 4. Bottom-Left).
+* **`R`**: Reset and Re-pin the wall position.
+* **`N`**: Switch to the next rotating sponsor ad.
+* **`O`**: Toggle Person Occlusion ON/OFF.
+* **`L`**: Toggle Real-World Lighting & Shadows ON/OFF.
 * **`Q`** or **`ESC`**: Quit the visualizer.
 
 ### How to Run:
