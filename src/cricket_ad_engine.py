@@ -17,7 +17,7 @@ class CricketAdEngine:
         self.rotation_interval = rotation_interval
         self.last_rotation_time = time.time()
         self.ad_index = 0
-        self.occlusion_enabled = True
+        self.occlusion_enabled = False  # Disabled by default so posters are solid & clear
         self.lighting_match_enabled = True
 
         self.ads = []
@@ -93,12 +93,13 @@ class CricketAdEngine:
         if not np.any(ad_mask):
             return
 
-        # Realistic Wall Lighting & Shadow Matching (CIELAB L* transfer)
+        # Realistic Wall Lighting & Shadow Matching (CIELAB L* transfer - Brand-Safe clamped)
         if self.lighting_match_enabled:
             frame_lab = cv2.cvtColor(clean_roi, cv2.COLOR_BGR2LAB)
             ad_lab = cv2.cvtColor(warped_roi, cv2.COLOR_BGR2LAB)
             wall_l = frame_lab[:, :, 0].astype(np.float32) / 255.0
-            ad_lab[:, :, 0] = np.clip(ad_lab[:, :, 0] * (0.38 + 0.62 * wall_l), 0, 255).astype(np.uint8)
+            # Clamped 70-100% luminance response so sponsor text stays crisp and readable
+            ad_lab[:, :, 0] = np.clip(ad_lab[:, :, 0] * (0.70 + 0.30 * wall_l), 0, 255).astype(np.uint8)
             warped_roi = cv2.cvtColor(ad_lab, cv2.COLOR_LAB2BGR)
 
         # Person / Foreground Occlusion (hands & people stay IN FRONT of the wall poster)
@@ -110,25 +111,29 @@ class CricketAdEngine:
 
             if len(wall_pixels) > 50:
                 wall_hsv = cv2.cvtColor(wall_pixels.reshape(-1, 1, 3), cv2.COLOR_BGR2HSV).reshape(-1, 3)
-                med_hsv = np.median(wall_hsv, axis=0)
+                # Verify that surrounding wall is actually uniform (not complex room/stairs/railings)
+                h_std = float(np.std(wall_hsv[:, 0]))
+                v_std = float(np.std(wall_hsv[:, 2]))
+                if h_std < 22.0 and v_std < 32.0:
+                    med_hsv = np.median(wall_hsv, axis=0)
 
-                roi_hsv = cv2.cvtColor(clean_roi, cv2.COLOR_BGR2HSV).astype(np.float32)
-                diff = np.abs(roi_hsv - med_hsv.astype(np.float32))
-                diff[:, :, 0] = np.minimum(diff[:, :, 0], 180.0 - diff[:, :, 0])
-                color_dist = np.sqrt(
-                    (1.4 * diff[:, :, 0]) ** 2 +
-                    (1.1 * diff[:, :, 1]) ** 2 +
-                    (0.6 * diff[:, :, 2]) ** 2
-                )
+                    roi_hsv = cv2.cvtColor(clean_roi, cv2.COLOR_BGR2HSV).astype(np.float32)
+                    diff = np.abs(roi_hsv - med_hsv.astype(np.float32))
+                    diff[:, :, 0] = np.minimum(diff[:, :, 0], 180.0 - diff[:, :, 0])
+                    color_dist = np.sqrt(
+                        (1.4 * diff[:, :, 0]) ** 2 +
+                        (1.1 * diff[:, :, 1]) ** 2 +
+                        (0.6 * diff[:, :, 2]) ** 2
+                    )
 
-                fg_mask = (color_dist > 48.0).astype(np.uint8) * 255
-                fg_inside = cv2.bitwise_and(fg_mask, ad_mask)
-                # Strip thin digital camera watermarks ("using droidcam.app") while keeping hands/bodies solid
-                k_open = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (9, 9))
-                k_close = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (7, 7))
-                fg_inside = cv2.morphologyEx(fg_inside, cv2.MORPH_OPEN, k_open)
-                fg_inside = cv2.morphologyEx(fg_inside, cv2.MORPH_CLOSE, k_close)
-                final_mask = cv2.bitwise_and(ad_mask, cv2.bitwise_not(fg_inside))
+                    fg_mask = (color_dist > 52.0).astype(np.uint8) * 255
+                    fg_inside = cv2.bitwise_and(fg_mask, ad_mask)
+                    # Strip thin digital camera watermarks while keeping hands/bodies solid
+                    k_open = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (9, 9))
+                    k_close = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (7, 7))
+                    fg_inside = cv2.morphologyEx(fg_inside, cv2.MORPH_OPEN, k_open)
+                    fg_inside = cv2.morphologyEx(fg_inside, cv2.MORPH_CLOSE, k_close)
+                    final_mask = cv2.bitwise_and(ad_mask, cv2.bitwise_not(fg_inside))
 
         soft_mask = cv2.GaussianBlur(final_mask, (3, 3), 0).astype(np.float32) / 255.0
         alpha_3ch = soft_mask[:, :, None]

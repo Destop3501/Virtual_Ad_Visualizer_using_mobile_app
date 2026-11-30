@@ -100,7 +100,7 @@ def grid_balance_keypoints(kp_list, des_arr, width, height, cols=8, rows=5, max_
 
 class OneEuroFilter:
     """Adaptive low-pass filter eliminating stationary hand-shake jitter with zero pan lag."""
-    def __init__(self, min_cutoff=1.35, beta=0.035, d_cutoff=1.0):
+    def __init__(self, min_cutoff=0.25, beta=0.015, d_cutoff=1.0):
         self.min_cutoff = float(min_cutoff)
         self.beta = float(beta)
         self.d_cutoff = float(d_cutoff)
@@ -302,7 +302,7 @@ class PosterSpot:
         # Tracking-resolution coordinates (set by parent WallScene)
         self.center_track = self.center_raw.copy()
         self.size_track = self.size_raw.copy()
-        self.filter = OneEuroFilter(min_cutoff=1.35, beta=0.035, d_cutoff=1.0)
+        self.filter = OneEuroFilter(min_cutoff=0.25, beta=0.015, d_cutoff=1.0)
 
 
 class WallScene:
@@ -789,8 +789,8 @@ class WallAnchorTracker:
         return cv2.goodFeaturesToTrack(
             gray_track,
             maxCorners=320,
-            qualityLevel=0.008,
-            minDistance=9,
+            qualityLevel=0.018,
+            minDistance=12,
             blockSize=7,
             mask=mask_track,
         )
@@ -798,7 +798,8 @@ class WallAnchorTracker:
     def _compute_frame_delta(self, gray_track, mask_track):
         """
         Computes frame-to-frame camera motion `H_delta` using Forward-Backward Pyramidal LK
-        Optical Flow + upright-safe `solve_scene_transform`.
+        Optical Flow + upright-safe 3-DOF Scale+Translation RANSAC.
+        Guarantees 0.00 deg rotation and zero perspective skew/wobble between adjacent frames.
         """
         if self.prev_gray_track is None:
             self.prev_gray_track = gray_track.copy()
@@ -857,9 +858,13 @@ class WallAnchorTracker:
         good_prev = self.lk_pts[valid_idx].reshape(-1, 2)
         good_next = pts_next[valid_idx].reshape(-1, 2)
 
-        H_delta, inlier_b, inl = solve_scene_transform(
-            good_prev, good_next, self.track_w, self.track_h, ransac_thresh=2.5
-        )
+        # Prioritize 3-DOF (Scale + Translation) for frame-to-frame delta to eliminate
+        # perspective wobbling and breathing on thin railing/stair features
+        H_delta, inlier_b, inl = fit_upright_3dof_ransac(good_prev, good_next, thresh=2.2)
+        if H_delta is None or inl < 6:
+            H_delta, inlier_b, inl = solve_scene_transform(
+                good_prev, good_next, self.track_w, self.track_h, ransac_thresh=2.5
+            )
         if H_delta is None or inl < 6:
             self.prev_gray_track = gray_track.copy()
             self.prev_mask_track = mask_track.copy()
@@ -1002,11 +1007,15 @@ class WallAnchorTracker:
                 H_synced = H_catchup @ H_reloc
                 sc.last_inliers = inliers
                 sc.consecutive_misses = 0
-                if not sc.is_tracking:
+                if not sc.is_tracking or sc.H_current is None:
                     sc.is_tracking = True
                     for sp in sc.spots:
                         sp.filter.reset()
-                sc.H_current = H_synced
+                    sc.H_current = H_synced
+                else:
+                    # Smoothly blend SIFT relocalization with active optical flow (82% optical flow, 18% SIFT)
+                    # to eliminate the periodic 5-frame twitch / micro-jump
+                    sc.H_current = 0.82 * sc.H_current + 0.18 * H_synced
             else:
                 sc.consecutive_misses += 1
                 if sc.is_tracking and sc.consecutive_misses >= 4:
